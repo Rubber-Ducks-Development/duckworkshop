@@ -13,11 +13,14 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "cargo $arguments failed." }
     }
     $version = [regex]::Match((Get-Content -LiteralPath Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+    $metadata = & cargo metadata --no-deps --locked --format-version 1
+    if ($LASTEXITCODE -ne 0) { throw 'Cargo target-directory discovery failed.' }
+    $targetDirectory = ($metadata | ConvertFrom-Json).target_directory
     $release = Join-Path $PSScriptRoot 'release'
     $package = Join-Path $release "Duck-Workshop-$version-Windows-x64"
     New-Item -ItemType Directory -Path $package -Force | Out-Null
     $application = Join-Path $release 'Duck-Workshop.exe'
-    Copy-Item -LiteralPath target/release/duck-workshop.exe -Destination $application -Force
+    Copy-Item -LiteralPath (Join-Path $targetDirectory 'release/duck-workshop.exe') -Destination $application -Force
     if ($CertificateThumbprint) {
         & $SignToolPath sign /sha1 $CertificateThumbprint /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 $application
         if ($LASTEXITCODE -ne 0) { throw 'Windows publisher signing failed.' }
@@ -38,6 +41,8 @@ try {
     $zip = Join-Path $release "Duck-Workshop-$version-Windows-x64.zip"
     Compress-Archive -LiteralPath $package -DestinationPath $zip -Force
     $sums = foreach ($item in @($application, $setup, $zip, (Join-Path $release 'latest.json'))) { $hash = Get-FileHash -LiteralPath $item -Algorithm SHA256; "$($hash.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($item))" }
-    [IO.File]::WriteAllLines((Join-Path $release 'SHA256SUMS.txt'), $sums)
-    Write-Output "Release prepared in $release. Upload all five release assets after reviewing them."
+    $checksums = Join-Path $release 'SHA256SUMS.txt'
+    [IO.File]::WriteAllLines($checksums, $sums)
+    & (Join-Path $PSScriptRoot 'scripts/Sign-Checksums.ps1') -ChecksumPath $checksums -SigningKeyPath $SigningKeyPath
+    Write-Output "Release prepared in $release. Upload all six release assets after reviewing them."
 } finally { Pop-Location }

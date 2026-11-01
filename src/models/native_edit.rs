@@ -80,10 +80,22 @@ impl Builder {
         self.graphics_pages = Some(pages);
         Ok(())
     }
+    pub fn graphics_budget(&self) -> Result<usize> {
+        let system_size = self
+            .system
+            .len()
+            .next_multiple_of(16)
+            .checked_add(PAGE_INFO_SIZE)
+            .and_then(|len| len.max(512).checked_next_power_of_two())
+            .ok_or("Native system allocation overflow")?;
+        RESOURCE_LIMIT
+            .checked_sub(system_size)
+            .ok_or_else(|| "Edited resource exceeds 256 MB".into())
+    }
     pub fn finish(mut self, page_roots: &[usize]) -> Result<Vec<u8>> {
         // Reserve enough space before calculating either segment's final flags.
-        // RAGE/FiveM checks streamed segment sizes as well as page metadata.
-        let pages = self.sys(&[0u8; 16 + 8 * 128])?;
+        // FiveM limits each physical streaming page, not the segment's total.
+        let pages = self.sys(&[0u8; PAGE_INFO_SIZE])?;
         for root in page_roots {
             self.put(root + 8, &pages.to_le_bytes())?;
         }
@@ -94,7 +106,7 @@ impl Builder {
             let size = len.max(512).next_power_of_two();
             if size > 64 * 1024 * 1024 {
                 return Err(
-                    "Native segment needs repacking to stay below FiveM's 100 MB streaming limit"
+                    "Native segment needs repacking into pages below FiveM's 100 MB streaming limit"
                         .into(),
                 );
             }
@@ -132,6 +144,8 @@ impl Builder {
     }
 }
 pub(super) const STREAMING_LIMIT: usize = 100_000_000;
+pub(super) const RESOURCE_LIMIT: usize = 256 * 1024 * 1024;
+const PAGE_INFO_SIZE: usize = 16 + 8 * 128;
 pub(super) fn page_flags(pages: &[usize], old: u32) -> Result<u32> {
     const SHIFTS: [u32; 9] = [4, 5, 7, 11, 17, 24, 25, 26, 27];
     const LIMITS: [usize; 9] = [1, 3, 15, 63, 127, 1, 1, 1, 1];
@@ -159,24 +173,26 @@ pub(super) fn page_flags(pages: &[usize], old: u32) -> Result<u32> {
     Err("Native page layout cannot be represented in RSC7 flags".into())
 }
 pub(crate) fn validate_streaming_flags(system: u32, graphics: u32) -> Result<()> {
-    for (name, flags) in [("system", system), ("graphics", graphics)] {
-        let size = resource_size(flags);
-        if size > STREAMING_LIMIT {
-            return Err(format!(
-                "The {name} segment would stream {:.2} MB; FiveM supports at most 100 MB. Reduce the edited texture set or provide an HD dictionary.",
-                size as f64 / 1_000_000.
-            ));
-        }
+    if resource_size(system) + resource_size(graphics) > RESOURCE_LIMIT {
+        return Err("Edited resource exceeds the supported 256 MB total size".into());
+    }
+    let mut page_count = 0;
+    for flags in [system, graphics] {
         let base = 512usize << (flags & 15);
         for (i, (shift, mask)) in [4, 5, 7, 11, 17, 24, 25, 26, 27]
             .into_iter()
             .zip([1, 3, 15, 63, 127, 1, 1, 1, 1])
             .enumerate()
         {
-            if ((flags >> shift) & mask) != 0 && (base << (8 - i)) > STREAMING_LIMIT {
+            let count = (flags >> shift) & mask;
+            page_count += count;
+            if count != 0 && (base << (8 - i)) > STREAMING_LIMIT {
                 return Err("A native streaming page exceeds FiveM's 100 MB limit".into());
             }
         }
+    }
+    if page_count > 128 {
+        return Err("Native resource exceeds 128 streaming pages".into());
     }
     Ok(())
 }
@@ -185,10 +201,15 @@ pub(crate) fn validate_streaming_flags(system: u32, graphics: u32) -> Result<()>
 mod tests {
     use super::*;
     #[test]
-    fn rejects_the_reported_134_mb_streaming_chunk_even_with_small_pages() {
+    fn streaming_limit_applies_to_each_page_not_the_segment_total() {
         assert!(validate_streaming_flags(0, 0xd000001a).is_err());
         let split = page_flags(&[64 * 1024 * 1024, 64 * 1024 * 1024], 0xd0000000).unwrap();
-        assert!(validate_streaming_flags(0, split).is_err());
+        assert_eq!(resource_size(split), 128 * 1024 * 1024);
+        assert!(validate_streaming_flags(0, split).is_ok());
+        // The supplied penforcer5 dictionary has ten 16 MiB pages and two
+        // smaller pages. Its 170.9 MB graphics total is a valid page layout.
+        assert_eq!(resource_size(0xdc14000b), 170_917_888);
+        assert!(validate_streaming_flags(0x00080000, 0xdc14000b).is_ok());
         let legal = page_flags(
             &[
                 64 * 1024 * 1024,
@@ -204,6 +225,16 @@ mod tests {
         .unwrap();
         assert_eq!(resource_size(legal), 99_352_576);
         assert!(validate_streaming_flags(0, legal).is_ok());
+    }
+    #[test]
+    fn streaming_validation_retains_total_resource_and_page_count_bounds() {
+        let full = page_flags(&[64 * 1024 * 1024; 4], 0).unwrap();
+        assert!(validate_streaming_flags(0, full).is_ok());
+        let system = page_flags(&[512], 0).unwrap();
+        assert!(validate_streaming_flags(system, full).is_err());
+        let many = page_flags(&[8192; 127], 0).unwrap();
+        let two = page_flags(&[8192; 2], 0).unwrap();
+        assert!(validate_streaming_flags(two, many).is_err());
     }
     #[test]
     fn appended_system_and_graphics_keep_old_virtual_offsets_and_version() {

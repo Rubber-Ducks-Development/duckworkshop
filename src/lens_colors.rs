@@ -488,7 +488,8 @@ mod tests {
     fn unused_metadata_slots_do_not_require_lenses_but_real_bindings_stay_strict() {
         let mut base = model(&[1]);
         // A real bone without usable lens geometry must still fail export checks.
-        base.sirens.push(crate::sirens::SirenAnchor::new(2, [0.; 3]));
+        base.sirens
+            .push(crate::sirens::SirenAnchor::new(2, [0.; 3]));
         // Unreferenced vertices are not evidence of a visible lens binding.
         base.meshes[0].siren_ids.push(21);
         let high = model(&[3]);

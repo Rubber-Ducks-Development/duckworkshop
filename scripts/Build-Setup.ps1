@@ -2,7 +2,7 @@
 param(
     [Parameter(Mandatory)][string]$ApplicationFolder,
     [Parameter(Mandatory)][string]$OutputPath,
-    [string]$RuntimeVersion = '10.0.13'
+    [string]$RuntimeVersion = '10.0.14'
 )
 $ErrorActionPreference = 'Stop'
 $sourceRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))

@@ -13,7 +13,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=flat-square" alt="Platform: Windows x64">
   <img src="https://img.shields.io/badge/built%20with-Rust-D7B974?style=flat-square" alt="Built with Rust">
-  <img src="https://img.shields.io/badge/source-0.3.6--dev.2-555555?style=flat-square" alt="Local development source version 0.3.6-dev.2">
+  <img src="https://img.shields.io/badge/release-0.3.6-555555?style=flat-square" alt="Release version 0.3.6">
   <img src="https://img.shields.io/badge/status-Early%20Access-D7B974?style=flat-square" alt="Status: Early access">
   <img src="https://img.shields.io/badge/license-MIT-3A3A3A?style=flat-square" alt="License: MIT; third-party notices apply">
 </p>
@@ -30,9 +30,9 @@
 > [!NOTE]
 > **Early access.** Duck Workshop is actively being developed. Features and vehicle compatibility may change, and the 3D preview should be checked against the target vehicle in FiveM.
 >
-> **This folder is the local 0.3.6-dev.2 development copy.** Run `Duck-Workshop.exe` here. Independent lens colors are available through **Lightboard > Export > FiveM independent lens colors + model (.zip)**. Leave **Also recolor shared surfaces** off. Install the exported YFT and YTD files together. Nothing from this development copy has been published.
+> **Independent lens colors.** Use **Lightboard > Export > FiveM independent lens colors + model (.zip)** to give selected sirens their own materials and textures. Leave **Also recolor shared surfaces** off for this export, and install the exported YFT and YTD files together.
 >
-> **Windows release.** [Download Duck Workshop 0.3.4 Early Access](https://github.com/Rubber-Ducks-Development/duckworkshop/releases/tag/v0.3.4). Use DuckWorkshopSetup.exe to install it, or choose the Windows x64 ZIP for a portable copy. The tools process files locally; only optional update checks use the internet.
+> **Windows release.** [Download Duck Workshop 0.3.6 Early Access](https://github.com/Rubber-Ducks-Development/duckworkshop/releases/tag/v0.3.6). Use DuckWorkshopSetup.exe to install it, or choose the Windows x64 ZIP for a portable copy. The tools process files locally; only optional update checks use the internet.
 
 <p align="center">
   <img src="docs/images/lightboard.png" alt="Duck Workshop Lightboard with eight demonstration red and blue light columns in the vertical 32-step sequencer" width="100%">
@@ -67,6 +67,7 @@ No vehicle models or private workspaces are shown. See [image sources](docs/imag
 | UV Editor | Automatically isolate the livery material and UV channel, then export a 4096px colored surface guide with fine wireframe lines, or choose transparent outlines and wireframes. |
 | Live textures | Load PNG, JPG, PSD, DDS and other supported images. Linked textures reload after a stable save, so artwork changes appear while you keep painting in another editor. |
 | Lightboard | Paint a vertical 32-step sequencer, with lights across the top and time running downward, and preview flashing lightbar lens surfaces with their vehicle textures, glow and numbered labels. Use Night or Lightbar view, resize and pin the separate preview window. Import/export carcols and retain unrelated XML. |
+| Lens colors and preview | Recolor vehicle lenses, export native YTD/carcols patches or independent lens materials with matching YFTs, and toggle vehicle extras and bloom in the 3D preview. Original vehicle files remain unchanged. |
 | Stripe Designer | Choose six warning-stripe presets, mirror across an adjustable seam and add honeycomb or 3M 983-style reflective texture. Export transparent PNGs up to 8192 pixels per dimension, optionally clipped to the current UV selection. |
 | Meta Editor | Edit handling, vehicles, carvariations and carcols files. Choose entries, use guided fields or raw XML, validate changes and export individual files or a resource ZIP. |
 | Handling Compare | Match handling entries by name, filter changes and export CSV/JSON. Exact decimal-string comparison catches differences below floating-point precision. |
@@ -94,12 +95,12 @@ browser runtime, account, subscription or API key. Editing and export work offli
 | `Duck-Workshop-<version>-Windows-x64.zip` | You want the portable app with documentation and license notices. |
 | `Duck-Workshop.exe` | You want the standalone portable executable. |
 | `SHA256SUMS.txt` | You want to compare the download's SHA256 with the published checksums. |
+| `SHA256SUMS.txt.sig` | You want to authenticate the checksum list with the pinned public release key; see [verification instructions](RELEASING.md#verify-downloads). |
 | `latest.json` | You maintain the update feed; the app reads this signed manifest automatically. |
 
 Setup installs into `%LOCALAPPDATA%/Programs/Duck Workshop` by default. It includes
 its own runtime, verifies the packaged files and keeps projects during repair and
 uninstall. Administrator rights are not required. The portable ZIP remains available.
-Private release assets require repository access.
 
 ## File support
 
@@ -168,7 +169,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo build --release --locked
 ```
 
-The executable is `target/release/duck-workshop.exe`.
+The executable is `target/release/duck-workshop.exe`, or under the configured Cargo
+target directory when `CARGO_TARGET_DIR` or Cargo configuration overrides it.
 
 | Folder or module | Purpose |
 | --- | --- |

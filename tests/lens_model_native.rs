@@ -146,21 +146,29 @@ fn native_independent_lenses_preserve_other_lenses_and_model_data() {
     let temp = tempfile::tempdir().unwrap();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();
-        if file.name().ends_with(".ytd") || file.name().ends_with(".yft") {
+        let name = file.name().unwrap().into_owned();
+        if name.ends_with(".ytd") || name.ends_with(".yft") {
             let mut header = [0u8; 16];
             file.read_exact(&mut header).unwrap();
             for offset in [8, 12] {
-                let size = models::resource_size(u32::from_le_bytes(
-                    header[offset..offset + 4].try_into().unwrap(),
-                ));
-                assert!(
-                    size <= 100_000_000,
-                    "FiveM streaming chunk too large: {} / {} bytes",
-                    file.name(),
-                    size
-                );
+                let flags = u32::from_le_bytes(header[offset..offset + 4].try_into().unwrap());
+                let base = 512usize << (flags & 15);
+                for (i, (shift, mask)) in [4, 5, 7, 11, 17, 24, 25, 26, 27]
+                    .into_iter()
+                    .zip([1, 3, 15, 63, 127, 1, 1, 1, 1])
+                    .enumerate()
+                {
+                    if (flags >> shift) & mask != 0 {
+                        let page = base << (8 - i);
+                        assert!(
+                            page <= 100_000_000,
+                            "FiveM page too large: {} / {page} bytes",
+                            name
+                        );
+                    }
+                }
             }
-            println!("FiveM size check {} passed", file.name());
+            println!("FiveM size check {name} passed");
             drop(file);
             file = zip.by_index(i).unwrap();
         }

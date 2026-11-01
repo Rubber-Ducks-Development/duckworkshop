@@ -99,10 +99,11 @@ fn native_vehicle_lens_patch_round_trip() {
     }
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).unwrap();
-        if file.name().ends_with(".ytd") {
+        let name = file.name().unwrap();
+        if name.ends_with(".ytd") {
             let path = temp
                 .path()
-                .join(std::path::Path::new(file.name()).file_name().unwrap());
+                .join(std::path::Path::new(name.as_ref()).file_name().unwrap());
             let mut out = Vec::new();
             file.read_to_end(&mut out).unwrap();
             std::fs::write(&path, out).unwrap();

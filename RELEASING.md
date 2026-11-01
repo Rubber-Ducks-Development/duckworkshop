@@ -1,6 +1,6 @@
 # Releases and signed updates
 
-Duck Workshop 0.3.1 uses a dedicated RSA 3072-bit release key. The app pins the
+Duck Workshop uses a dedicated RSA 3072-bit release key. The app pins the
 PKCS#1 DER public key in `assets/UpdatePublicKey.der`; the matching PEM public key
 is used by the PowerShell signer. The key is independent of Duck Studio's key.
 The envelope follows Studio's Payload/Signature convention, but the signed payload
@@ -27,25 +27,29 @@ releases must continue using the existing private key.
 
 ## Prepare a release
 
-Install stable Rust, Visual Studio C++ build tools/Windows SDK, PowerShell 7 and the .NET 10 SDK.
-Bump Cargo.toml and Cargo.lock together, then run:
+Install stable Rust, Visual Studio C++ build tools/Windows SDK, PowerShell 7 and the
+.NET 10 SDK. The installer defaults to the security-serviced .NET 10.0.14 runtime.
+Bump Cargo.toml, Cargo.lock and Installer/DuckWorkshop.Setup.csproj together, then run:
 
 ```powershell
 ./Build-Release.ps1 -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem' -Notes 'Describe the changes.'
 ```
 
-This runs formatting, all tests, strict Clippy and the optimized build. It prepares:
+This runs formatting, all tests, strict Clippy and the optimized build. It discovers
+the output directory through Cargo metadata, including an external `CARGO_TARGET_DIR`.
+It prepares:
 
 - `release/DuckWorkshopSetup.exe`, the self-contained per-user installer
 - `release/Duck-Workshop.exe`
 - `release/Duck-Workshop-<version>-Windows-x64.zip` with docs and licenses
 - `release/latest.json`, an RSA-PSS-SHA256 signed manifest
 - `release/SHA256SUMS.txt`
+- `release/SHA256SUMS.txt.sig`, a detached RSA-PSS-SHA256 signature of the exact checksum file
 
 To sign an already-built executable separately:
 
 ```powershell
-./scripts/Sign-Update.ps1 -ApplicationPath './release/Duck-Workshop.exe' -Version '0.3.1' -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem' -Notes 'Describe the changes.'
+./scripts/Sign-Update.ps1 -ApplicationPath './release/Duck-Workshop.exe' -Version '0.3.6' -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem' -Notes 'Describe the changes.'
 ```
 
 Sign-Update checks that the private key and both public-key encodings match. It
@@ -53,6 +57,31 @@ signs the exact UTF-8 payload bytes, including Product, Version, DownloadUrl,
 Sha256, Size and Notes. The client verifies RSA-PSS with SHA256 and a 32-byte salt.
 Only stable semantic versions are accepted. Keep the declared version consistent
 with the built executable and release tag.
+
+After all four payload assets and their checksum list are final, sign the list with:
+
+```powershell
+./scripts/Sign-Checksums.ps1 -ChecksumPath './release/SHA256SUMS.txt' -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem'
+```
+
+The checksum signer checks the same two pinned public-key encodings and verifies
+its own signature before writing the binary `.sig` file. It signs the exact file
+bytes, so changing line endings or adding a checksum requires signing again. The
+checksum list covers the executable, installer, portable ZIP and signed update
+manifest; it does not recursively include itself or its detached signature.
+
+## Verify downloads
+
+Authenticate the checksum list before trusting its hashes. Obtain
+`assets/UpdatePublicKey.pem` from a previously trusted copy of the repository or
+application package. With OpenSSL:
+
+```powershell
+openssl dgst -sha256 -verify assets/UpdatePublicKey.pem -signature release/SHA256SUMS.txt.sig -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 release/SHA256SUMS.txt
+```
+
+The command must report `Verified OK`. Then compare each downloaded asset's
+`Get-FileHash -Algorithm SHA256` result with its entry in `SHA256SUMS.txt`.
 
 ## Windows publisher signing
 
@@ -66,15 +95,14 @@ creating latest.json. Do not use a self-signed certificate as a claim of public 
 ## Publish
 
 Keep binaries out of Git history. Create a GitHub Release tagged `v<version>` from
-the tested source commit and upload the five files above. Mark the stable release
+the tested source commit and upload the six files above. Mark the stable release
 as latest. The default feed is:
 
 `https://github.com/Rubber-Ducks-Development/duckworkshop/releases/latest/download/latest.json`
 
-The repository is private during preparation. Installed apps can check/download
-anonymously after the repository and release assets are public. Until then, a manual
-check shows a network/access error, and automatic checks fail quietly. Do not embed
-personal or organization GitHub credentials to work around this.
+Installed apps check and download public release assets anonymously. A private or
+draft release is unavailable to the public update feed. Do not embed personal or
+organization GitHub credentials to work around this.
 
 Before publication, review the package for private keys and personal data, audit
 dependencies, compare SHA256SUMS, and exercise the update with a lower-version copy
@@ -98,7 +126,9 @@ staging folders may be removed manually. Workspace files remain independent.
 The setup UI follows Duck Studio's installer and displays Early Access prominently.
 `Installer/LICENSE` retains the adapted MIT code's attribution. Setup installs the
 same native Rust executable as the portable ZIP; the setup program bundles .NET
-10.0.13 so users do not need to install a runtime separately.
+10.0.14 so users do not need to install a runtime separately. This replaces the
+10.0.13 setup runtime with the serviced security update; the native Rust application
+does not require .NET.
 
 `Build-Release.ps1` calls `scripts/Build-Setup.ps1` after staging the documented
 application package. It embeds that package and a per-file SHA256 manifest, runs

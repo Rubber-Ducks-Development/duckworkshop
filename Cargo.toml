@@ -1,6 +1,6 @@
 [package]
 name = "duck-workshop"
-version = "0.3.6-dev.4"
+version = "0.3.6"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -19,7 +19,7 @@ psd = "0.3"
 tiny-skia = "0.11"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 glam = "0.30"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 base64 = "0.22"
 semver = "1"

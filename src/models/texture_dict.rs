@@ -459,9 +459,10 @@ pub(crate) fn recolor(
             "A lens texture is missing from its original dictionary; reimport the vehicle".into(),
         );
     }
+    let system_flags = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
+    let graphics_flags = u32::from_le_bytes(bytes[12..16].try_into().unwrap());
     if detached
-        || r.gfx > super::native_edit::STREAMING_LIMIT
-        || r.sys > super::native_edit::STREAMING_LIMIT
+        || super::native_edit::validate_streaming_flags(system_flags, graphics_flags).is_err()
     {
         let mut builder = super::native_edit::Builder::new(bytes, &r);
         pack_graphics(&mut builder)?;
@@ -589,7 +590,6 @@ pub(crate) fn private_lenses(
 // pixels byte-for-byte and share identical encoded allocations. Each allocation
 // stays within one physical page; no texture crosses separately loaded pages.
 fn pack_graphics(b: &mut super::native_edit::Builder) -> Result<()> {
-    use super::native_edit::{STREAMING_LIMIT, page_flags};
     use sha2::{Digest, Sha256};
     let r = Reader {
         data: [b.system.as_slice(), b.graphics.as_slice()].concat(),
@@ -626,21 +626,46 @@ fn pack_graphics(b: &mut super::native_edit::Builder) -> Result<()> {
         b.set_graphics(vec![], vec![])?;
         return Ok(());
     }
-    let mut order: Vec<_> = (0..chunks.len()).collect();
-    order.sort_by_key(|i| std::cmp::Reverse(chunks[*i].len()));
-    let occupied: usize = chunks.iter().map(|c| c.len().next_multiple_of(16)).sum();
+    let sizes: Vec<_> = chunks
+        .iter()
+        .map(|c| c.len().next_multiple_of(16))
+        .collect();
+    let (pages, locations) = graphics_layout(&sizes, b.graphics_budget()?)?;
+    let mut data = vec![0u8; pages.iter().sum()];
+    for (id, bytes) in chunks.iter().enumerate() {
+        data[locations[id]..locations[id] + bytes.len()].copy_from_slice(bytes);
+    }
+    for (t, id) in references {
+        b.put(
+            t + 0x70,
+            &(0x60000000u64 + locations[id] as u64).to_le_bytes(),
+        )?;
+    }
+    b.set_graphics(data, pages)
+}
+
+fn graphics_layout(sizes: &[usize], maximum: usize) -> Result<(Vec<usize>, Vec<usize>)> {
+    use super::native_edit::page_flags;
+    let mut order: Vec<_> = (0..sizes.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(sizes[*i]));
+    let occupied: usize = sizes.iter().sum();
     let quantum = 256 * 1024;
-    let mut selected = None;
-    for budget in (occupied.next_multiple_of(quantum)..=STREAMING_LIMIT).step_by(quantum) {
-        let pages: Vec<_> = (0..=26)
-            .rev()
-            .filter_map(|bit| (budget & (1 << bit) != 0).then_some(1usize << bit))
-            .collect();
+    let largest_page = 64 * 1024 * 1024;
+    for budget in (occupied.next_multiple_of(quantum)..=maximum).step_by(quantum) {
+        // Segment totals may exceed 100 MB. Split large budgets into repeated
+        // legal pages; no individual page or encoded texture spans 64 MiB.
+        let mut pages = vec![largest_page; budget / largest_page];
+        let remainder = budget % largest_page;
+        pages.extend(
+            (0..26)
+                .rev()
+                .filter_map(|bit| (remainder & (1 << bit) != 0).then_some(1usize << bit)),
+        );
         if page_flags(&pages, 0).is_err() {
             continue;
         }
         let mut free = pages.clone();
-        let mut locations = vec![0; chunks.len()];
+        let mut locations = vec![0; sizes.len()];
         let mut valid = true;
         let mut starts = vec![];
         let mut start = 0;
@@ -649,7 +674,7 @@ fn pack_graphics(b: &mut super::native_edit::Builder) -> Result<()> {
             start += *size;
         }
         for &id in &order {
-            let size = chunks[id].len().next_multiple_of(16);
+            let size = sizes[id];
             let fit = free
                 .iter()
                 .enumerate()
@@ -665,22 +690,10 @@ fn pack_graphics(b: &mut super::native_edit::Builder) -> Result<()> {
             }
         }
         if valid {
-            selected = Some((pages, locations));
-            break;
+            return Ok((pages, locations));
         }
     }
-    let (pages,locations)=selected.ok_or("Native lens textures cannot fit below FiveM's 100 MB streaming limit. Export fewer lens colors or provide an HD dictionary.")?;
-    let mut data = vec![0u8; pages.iter().sum()];
-    for (id, bytes) in chunks.iter().enumerate() {
-        data[locations[id]..locations[id] + bytes.len()].copy_from_slice(bytes);
-    }
-    for (t, id) in references {
-        b.put(
-            t + 0x70,
-            &(0x60000000u64 + locations[id] as u64).to_le_bytes(),
-        )?;
-    }
-    b.set_graphics(data, pages)
+    Err("Native lens textures cannot fit in pages below FiveM's 100 MB streaming limit within the supported 256 MB resource size. Export fewer lens colors or provide an HD dictionary.".into())
 }
 pub(crate) fn add_private(
     bytes: &[u8],
@@ -831,6 +844,44 @@ fn encode_color_block(block: &mut [u8], pixels: &[[u8; 4]; 16], bc1: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn graphics_packing_uses_multiple_legal_pages_for_large_dictionaries() {
+        use super::super::native_edit::{RESOURCE_LIMIT, page_flags, validate_streaming_flags};
+        let sizes = [40 * 1024 * 1024; 3];
+        let (pages, locations) = graphics_layout(&sizes, RESOURCE_LIMIT - 4096).unwrap();
+        assert!(pages.iter().sum::<usize>() > 100_000_000);
+        assert!(
+            pages
+                .iter()
+                .filter(|size| **size == 64 * 1024 * 1024)
+                .count()
+                >= 2
+        );
+        let system = page_flags(&[4096], 0).unwrap();
+        let graphics = page_flags(&pages, 0).unwrap();
+        validate_streaming_flags(system, graphics).unwrap();
+        let mut ranges: Vec<_> = sizes
+            .iter()
+            .zip(&locations)
+            .map(|(size, start)| (*start, start + size))
+            .collect();
+        ranges.sort_unstable();
+        assert!(ranges.windows(2).all(|pair| pair[0].1 <= pair[1].0));
+        for (start, end) in ranges {
+            let mut page_start = 0;
+            assert!(pages.iter().any(|size| {
+                let contains = start >= page_start && end <= page_start + size;
+                page_start += size;
+                contains
+            }));
+        }
+    }
+    #[test]
+    fn graphics_packing_rejects_oversized_allocations_and_total_resources() {
+        use super::super::native_edit::RESOURCE_LIMIT;
+        assert!(graphics_layout(&[64 * 1024 * 1024 + 16], RESOURCE_LIMIT).is_err());
+        assert!(graphics_layout(&[64 * 1024 * 1024; 4], RESOURCE_LIMIT - 4096).is_err());
+    }
     fn resource(data: &[u8]) -> Vec<u8> {
         use std::io::Write;
         let mut out = b"RSC7".to_vec();
@@ -890,7 +941,11 @@ mod tests {
         )
         .unwrap();
         let after = unpack(&output).unwrap();
-        assert!(after.gfx <= super::super::native_edit::STREAMING_LIMIT);
+        super::super::native_edit::validate_streaming_flags(
+            u32::from_le_bytes(output[8..12].try_into().unwrap()),
+            u32::from_le_bytes(output[12..16].try_into().unwrap()),
+        )
+        .unwrap();
         assert_eq!(after.u16(0x38).unwrap(), 3);
         let decoded = read_for_export(
             &output,
@@ -943,7 +998,7 @@ mod tests {
         let mut count = 0;
         for i in 0..before.len() {
             let mut original = before.by_index(i).unwrap();
-            let name = original.name().to_string();
+            let name = original.name().unwrap().into_owned();
             let mut b = vec![];
             original.read_to_end(&mut b).unwrap();
             let mut a = vec![];
@@ -955,8 +1010,11 @@ mod tests {
             let old = unpack(&b).unwrap();
             let new = unpack(&a).unwrap();
             println!("Repaired {name}: {} -> {} graphics bytes", old.gfx, new.gfx);
-            assert!(new.gfx <= 100_000_000);
-            assert!(new.sys <= 100_000_000);
+            super::super::native_edit::validate_streaming_flags(
+                u32::from_le_bytes(a[8..12].try_into().unwrap()),
+                u32::from_le_bytes(a[12..16].try_into().unwrap()),
+            )
+            .unwrap();
             let flags = u32::from_le_bytes(a[12..16].try_into().unwrap());
             let mut page_ends = vec![];
             let mut end = 0;

@@ -1033,9 +1033,7 @@ mod tests {
         // Lit lenses grow about the pivot without turning away from the vehicle.
         let lit = convert_pose(anchor.lens_transform(10., FRAC_PI_4), true);
         let pivot = convert_position(anchor.position, true);
-        assert!(
-            (lit.transform_point3(seen) - pivot).abs_diff_eq((seen - pivot) * 10., 0.0001)
-        );
+        assert!((lit.transform_point3(seen) - pivot).abs_diff_eq((seen - pivot) * 10., 0.0001));
     }
 
     #[test]

@@ -1,5 +1,24 @@
 # Native lens model crash repair, 0.3.6-dev.3 Early Access
 
+## Streaming-limit correction in 0.3.6
+
+The native buffer/sampler ownership fixes described below remain in effect.
+The earlier development build also imposed a 100 MB aggregate segment cap;
+that restriction was incorrect and has been removed. FiveM checks each physical
+streaming page against 100,000,000 bytes. Larger dictionaries can therefore use
+multiple valid pages without reducing their original textures. The exporter keeps
+each texture allocation within one page and retains its own 256 MiB total
+decompressed-resource bound.
+
+The penforcer5 source dictionary has 170,917,888 graphics bytes across twelve
+pages, with a largest page of 16 MiB. It demonstrates why the segment total alone
+must not reject an export. Synthetic regressions cover these original flags,
+multiple-page packing, allocation boundaries and the retained size limits.
+
+Reference: [FiveM streaming chunk validation](https://github.com/citizenfx/fivem/blob/master/code/components/gta-streaming-five/src/PatchStreamingPreparation.cpp).
+
+## Earlier native ownership repair
+
 The 21:30:39 crash log reports `Invalid fixup, address is neither virtual nor
 physical (in eladderlt.yft)`. The previous 134.22 MB texture-streaming error does
 not occur in that log. No crash dump contents are bundled or uploaded.
