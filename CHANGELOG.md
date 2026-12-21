@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.7 - Early Access - 2026-12-20
 
 - Fix the editor freezing behind a hidden file window. Open, Save and folder
   windows used to have no owner, opened in the screen's top-left corner and

@@ -49,7 +49,7 @@ It prepares:
 To sign an already-built executable separately:
 
 ```powershell
-./scripts/Sign-Update.ps1 -ApplicationPath './release/Duck-Workshop.exe' -Version '0.3.6' -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem' -Notes 'Describe the changes.'
+./scripts/Sign-Update.ps1 -ApplicationPath './release/Duck-Workshop.exe' -Version '0.3.7' -SigningKeyPath '../DuckWorkshop-Signing-Tools/release-signing/duck-workshop.private.pem' -Notes 'Describe the changes.'
 ```
 
 Sign-Update checks that the private key and both public-key encodings match. It

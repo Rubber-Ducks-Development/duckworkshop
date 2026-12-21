@@ -313,6 +313,19 @@ embedded. A different public HTTPS signed feed can be selected in Update setting
 Maintainers: [RELEASING.md](../RELEASING.md) explains key storage, the signer, optional
 Windows publisher signing, packaging and GitHub release assets.
 
+## Debug reports
+
+If Duck Workshop crashes, or stops responding for 30 seconds while you keep using
+the computer, it saves `DuckWorkshop-debug-<time>.zip` to your Downloads folder,
+shows where it is and offers to close the app. Choose No to keep waiting. Help >
+Save debug report creates the same zip at any time. It contains a text report
+(version, Windows version, memory, the app's windows and recent actions) and a
+minidump. It includes file paths but no models or textures, and nothing is
+uploaded. Send the zip with a short description of what you were doing.
+
+While an Open, Save or folder window is open, the editor shows a notice. Show
+window brings a hidden file window back to the front; Cancel closes it.
+
 
 ## Independent lens colors (0.3.6 development, Early Access)
 
