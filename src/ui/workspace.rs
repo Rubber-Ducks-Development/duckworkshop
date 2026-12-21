@@ -39,17 +39,19 @@ impl Workbench {
         if self.job.is_some() {
             return;
         }
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter("Duck Workshop project", &["duckworkshop"])
-            .pick_file()
-        {
-            self.start_job(move || {
-                Ok(JobResult::Project(
-                    Box::new(Self::read_project_file(&path)?),
-                    path,
-                ))
-            });
-        }
+        self.ask(
+            rfd::FileDialog::new().add_filter("Duck Workshop project", &["duckworkshop"]),
+            Ask::Open,
+            "Open project",
+            |app, path| {
+                app.start_job(move || {
+                    Ok(JobResult::Project(
+                        Box::new(Self::read_project_file(&path)?),
+                        path,
+                    ))
+                })
+            },
+        );
     }
 
     pub(super) fn save_project(&mut self, save_as: bool) {
@@ -63,17 +65,38 @@ impl Workbench {
                 return;
             }
         };
-        let path = if save_as || self.project_path.is_none() {
-            save_dialog("Untitled.duckworkshop", "duckworkshop")
-        } else {
-            self.project_path.clone()
-        };
-        if let Some(path) = path {
-            self.start_job(move || {
+        let write = move |app: &mut Workbench, path: PathBuf| {
+            app.start_job(move || {
                 let bytes = project.to_json()?;
                 std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
                 Ok(JobResult::ProjectSaved(path))
-            });
+            })
+        };
+        match self.project_path.clone() {
+            Some(path) if !save_as => write(self, path),
+            _ => self.ask(
+                save_dialog("Untitled.duckworkshop", "duckworkshop"),
+                Ask::Save,
+                "Save project",
+                write,
+            ),
+        }
+    }
+
+    /// Help > Save debug report: writes the same zip a crash would, on demand.
+    pub(super) fn save_debug_report(&mut self) {
+        let result = duck_workshop::debug_report::write(
+            "manual",
+            "Saved from Help > Save debug report",
+            "",
+            duck_workshop::debug_report::Dump::Here,
+        );
+        match result {
+            Ok(path) => {
+                duck_workshop::debug_report::reveal(&path);
+                self.message(Ok(format!("Debug report saved to {}", path.display())));
+            }
+            Err(e) => self.message(Err(format!("Could not save the debug report: {e}"))),
         }
     }
 
@@ -351,6 +374,9 @@ impl Workbench {
             }
             if ui.button("Update settings...").clicked() {
                 self.updater.show_settings = true;
+            }
+            if ui.button("Save debug report").clicked() {
+                self.save_debug_report();
             }
             ui.separator();
             if ui.add(item("Workshop guide", "F1")).clicked() {

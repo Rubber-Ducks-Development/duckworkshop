@@ -10,6 +10,10 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    duck_workshop::debug_report::install(&format!(
+        "Duck Workshop {} Early Access",
+        env!("CARGO_PKG_VERSION")
+    ));
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_inner_size([1480., 940.])

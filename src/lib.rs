@@ -1,3 +1,4 @@
+pub mod debug_report;
 pub mod diff;
 pub mod lens_colors;
 pub mod meta;

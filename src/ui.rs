@@ -6,6 +6,7 @@ use duck_workshop::{
     render::{self, Chevron},
 };
 use eframe::egui::{self, Align2, Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
+mod dialogs;
 mod live;
 mod sequencer;
 mod sirens;
@@ -15,6 +16,8 @@ mod updates;
 mod vehicle_resource;
 mod viewer;
 mod workspace;
+use dialogs::{Ask, save_dialog};
+use duck_workshop::debug_report::{self, note};
 use std::{io::Write, path::PathBuf, sync::mpsc};
 use theme::*;
 
@@ -47,6 +50,10 @@ pub struct Workbench {
     status: String,
     error: bool,
     job: Option<mpsc::Receiver<Result<JobResult>>>,
+    job_started: Option<std::time::Instant>,
+    /// The native file dialog currently open, if any.
+    dialog: Option<dialogs::Pending>,
+    parent: Option<dialogs::Parent>,
     model: Option<Model>,
     uv_edges: Vec<([f32; 2], [f32; 2])>,
     uv_faces: Vec<render::UvFace>,
@@ -138,6 +145,19 @@ impl Workbench {
             ),
             egui::TextureOptions::NEAREST,
         );
+        if let Some(gl) = &cc.gl {
+            use eframe::glow::HasContext;
+            // SAFETY: plain string queries on the context eframe just created.
+            let (renderer, version) = unsafe {
+                (
+                    gl.get_parameter_string(eframe::glow::RENDERER),
+                    gl.get_parameter_string(eframe::glow::VERSION),
+                )
+            };
+            note(format!("OpenGL: {renderer} ({version})"));
+        }
+        let watchdog = cc.egui_ctx.clone();
+        debug_report::start_watchdog(move || watchdog.request_repaint());
         let mut session = cc
             .storage
             .and_then(|s| s.get_string("duck-workshop-v2"))
@@ -158,6 +178,9 @@ impl Workbench {
             status: String::new(),
             error: false,
             job: None,
+            job_started: None,
+            dialog: None,
+            parent: None,
             model: None,
             uv_edges: vec![],
             uv_faces: vec![],
@@ -237,6 +260,10 @@ impl Workbench {
     }
     fn message(&mut self, result: Result<String>) {
         self.notice_time = Some(std::time::Instant::now());
+        match &result {
+            Ok(s) => note(format!("Status: {s}")),
+            Err(e) => note(format!("Error: {e}")),
+        }
         match result {
             Ok(s) => {
                 self.status = s;
@@ -259,6 +286,8 @@ impl Workbench {
             let _ = tx.send(result);
         });
         self.job = Some(rx);
+        self.job_started = Some(std::time::Instant::now());
+        note("Background task started");
         self.status = "Processing locally…".into();
         self.error = false;
     }
@@ -267,6 +296,13 @@ impl Workbench {
             match rx.try_recv() {
                 Ok(result) => {
                     self.job = None;
+                    note(format!(
+                        "Background task finished in {:.1} s{}",
+                        self.job_started
+                            .take()
+                            .map_or(0., |t| t.elapsed().as_secs_f64()),
+                        if result.is_ok() { "" } else { " with an error" }
+                    ));
                     match result {
                         Ok(JobResult::Model(model)) => self.accept_model(model),
                         Ok(JobResult::VehicleCatalog(catalog)) => {
@@ -300,6 +336,7 @@ impl Workbench {
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.job = None;
+                    note("Background task stopped without a result");
                     self.update_after_save = false;
                     self.message(Err("Background task stopped.".into()));
                 }
@@ -332,15 +369,15 @@ impl Workbench {
         self.error = false;
     }
     fn import_model(&mut self) {
-        if let Some(path) = rfd::FileDialog::new()
-            .add_filter(
+        self.ask(
+            rfd::FileDialog::new().add_filter(
                 "Mapped models",
                 &["yft", "ydr", "xml", "obj", "glb", "json"],
-            )
-            .pick_file()
-        {
-            self.start_job(move || Self::load_model_file(&path));
-        }
+            ),
+            Ask::Open,
+            "Import model",
+            |app, path| app.start_job(move || Self::load_model_file(&path)),
+        );
     }
     fn load_model_file(path: &std::path::Path) -> Result<JobResult> {
         if path
@@ -403,12 +440,17 @@ impl Workbench {
         }
     }
     fn save_bytes(&mut self, name: &str, ext: &str, bytes: Vec<u8>) {
-        if let Some(path) = save_dialog(name, ext) {
-            self.start_job(move || {
-                std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-                Ok(JobResult::Saved(path.display().to_string()))
-            });
-        }
+        self.ask(
+            save_dialog(name, ext),
+            Ask::Save,
+            "Save file",
+            |app, path| {
+                app.start_job(move || {
+                    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+                    Ok(JobResult::Saved(path.display().to_string()))
+                })
+            },
+        );
     }
     fn uv_export(&mut self, svg: bool) {
         let Some(model) = self.model.clone() else {
@@ -417,8 +459,9 @@ impl Workbench {
         };
         let opt = self.session.uv.clone();
         let ext = if svg { "svg" } else { "png" };
-        if let Some(path) = save_dialog(&format!("uv-template.{ext}"), ext) {
-            self.start_job(move || {
+        let dialog = save_dialog(&format!("uv-template.{ext}"), ext);
+        self.ask(dialog, Ask::Save, "Export UV template", move |app, path| {
+            app.start_job(move || {
                 let bytes = if svg {
                     render::uv_svg(&model, &opt)?.into_bytes()
                 } else {
@@ -426,8 +469,8 @@ impl Workbench {
                 };
                 std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
                 Ok(JobResult::Saved(path.display().to_string()))
-            });
-        }
+            })
+        });
     }
     fn uv_zip(&mut self) {
         let Some(model) = self.model.clone() else {
@@ -435,37 +478,43 @@ impl Workbench {
         };
         let mut opt = self.session.uv.clone();
         opt.material = None;
-        if let Some(path) = save_dialog("uv-materials.zip", "zip") {
-            self.start_job(move || {
-                let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
-                let mut zip = zip::ZipWriter::new(file);
-                let options = zip::write::SimpleFileOptions::default()
-                    .compression_method(zip::CompressionMethod::Deflated);
-                let mut count = 0;
-                for (i, material) in render::materials(&model).into_iter().enumerate() {
-                    let mut selection = model.clone();
-                    for m in &mut selection.meshes {
-                        m.enabled = m.enabled && m.material == material;
-                    }
-                    if render::uv_edges(&selection, &opt).is_empty() {
-                        continue;
-                    }
-                    zip.start_file(
-                        format!("{:02}-{}.png", i + 1, safe_name(&material)),
-                        options,
-                    )
-                    .map_err(|e| e.to_string())?;
-                    zip.write_all(&render::uv_png(&selection, &opt)?)
+        let dialog = save_dialog("uv-materials.zip", "zip");
+        self.ask(
+            dialog,
+            Ask::Save,
+            "Export UV templates per material",
+            move |app, path| {
+                app.start_job(move || {
+                    let file = std::fs::File::create(&path).map_err(|e| e.to_string())?;
+                    let mut zip = zip::ZipWriter::new(file);
+                    let options = zip::write::SimpleFileOptions::default()
+                        .compression_method(zip::CompressionMethod::Deflated);
+                    let mut count = 0;
+                    for (i, material) in render::materials(&model).into_iter().enumerate() {
+                        let mut selection = model.clone();
+                        for m in &mut selection.meshes {
+                            m.enabled = m.enabled && m.material == material;
+                        }
+                        if render::uv_edges(&selection, &opt).is_empty() {
+                            continue;
+                        }
+                        zip.start_file(
+                            format!("{:02}-{}.png", i + 1, safe_name(&material)),
+                            options,
+                        )
                         .map_err(|e| e.to_string())?;
-                    count += 1;
-                }
-                if count == 0 {
-                    return Err("No selected materials contain UVs.".into());
-                }
-                zip.finish().map_err(|e| e.to_string())?;
-                Ok(JobResult::Saved(path.display().to_string()))
-            });
-        }
+                        zip.write_all(&render::uv_png(&selection, &opt)?)
+                            .map_err(|e| e.to_string())?;
+                        count += 1;
+                    }
+                    if count == 0 {
+                        return Err("No selected materials contain UVs.".into());
+                    }
+                    zip.finish().map_err(|e| e.to_string())?;
+                    Ok(JobResult::Saved(path.display().to_string()))
+                })
+            },
+        );
     }
     fn uv(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
@@ -905,13 +954,12 @@ impl Workbench {
 
     /// Opens a texture for one material, or for every selected material when `None`.
     fn pick_texture(&mut self, material: Option<String>) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Textures", &duck_workshop::textures::EXTENSIONS)
-            .pick_file()
-        else {
-            return;
-        };
-        self.apply_texture(material, path);
+        self.ask(
+            rfd::FileDialog::new().add_filter("Textures", &duck_workshop::textures::EXTENSIONS),
+            Ask::Open,
+            "Load texture",
+            move |app, path| app.apply_texture(material, path),
+        );
     }
 
     fn apply_texture(&mut self, material: Option<String>, path: PathBuf) {
@@ -1292,26 +1340,29 @@ impl Workbench {
             }
         }
         ui.horizontal(|ui| {
-            if icon_button(ui, icon::IMPORT, "Import .meta").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Metadata", &["meta", "xml"])
-                    .pick_file()
-            {
-                let result = (|| {
-                    let bytes = duck_workshop::read_file(&path)?;
-                    let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-                    let kind = meta::detect_kind(&text)?;
-                    meta::entries(&text, kind)?;
-                    if kind != self.meta_kind {
-                        self.apply_meta()?;
-                    }
-                    self.session.metas[kind] = text;
-                    self.meta_kind = kind;
-                    self.meta_index = 0;
-                    self.refresh_meta();
-                    Ok("Imported file. Unknown fields are retained.".into())
-                })();
-                self.message(result);
+            if icon_button(ui, icon::IMPORT, "Import .meta").clicked() {
+                self.ask(
+                    rfd::FileDialog::new().add_filter("Metadata", &["meta", "xml"]),
+                    Ask::Open,
+                    "Import metadata",
+                    |app, path| {
+                        let result = (|| {
+                            let bytes = duck_workshop::read_file(&path)?;
+                            let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
+                            let kind = meta::detect_kind(&text)?;
+                            meta::entries(&text, kind)?;
+                            if kind != app.meta_kind {
+                                app.apply_meta()?;
+                            }
+                            app.session.metas[kind] = text;
+                            app.meta_kind = kind;
+                            app.meta_index = 0;
+                            app.refresh_meta();
+                            Ok("Imported file. Unknown fields are retained.".into())
+                        })();
+                        app.message(result);
+                    },
+                );
             }
             if primary(ui, icon_text(icon::EXPORT, "Export Current File")).clicked() {
                 let result = self.apply_meta();
@@ -1478,9 +1529,10 @@ impl Workbench {
                 return;
             }
         }
-        if let Some(path) = save_dialog(&format!("{model}-metadata.zip"), "zip") {
-            self.start_job(move||{let mut zip=zip::ZipWriter::new(std::fs::File::create(&path).map_err(|e|e.to_string())?);let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);for(i,text)in texts.iter().enumerate(){zip.start_file(format!("data/{}.meta",META_NAMES[i]),options).map_err(|e|e.to_string())?;zip.write_all(text.as_bytes()).map_err(|e|e.to_string())?;}zip.start_file("fxmanifest.lua",options).map_err(|e|e.to_string())?;zip.write_all(manifest.as_bytes()).map_err(|e|e.to_string())?;zip.add_directory("stream/",options).map_err(|e|e.to_string())?;zip.start_file("README.txt",options).map_err(|e|e.to_string())?;zip.write_all(b"Add your YFT and YTD files to stream/. Check modelName, handlingId, sirenSettings and carcols IDs match. Test in FiveM before release.\n").map_err(|e|e.to_string())?;zip.finish().map_err(|e|e.to_string())?;Ok(JobResult::Saved(path.display().to_string()))});
-        }
+        let dialog = save_dialog(&format!("{model}-metadata.zip"), "zip");
+        self.ask(dialog, Ask::Save, "Export vehicle metadata", move |app, path| {
+            app.start_job(move||{let mut zip=zip::ZipWriter::new(std::fs::File::create(&path).map_err(|e|e.to_string())?);let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);for(i,text)in texts.iter().enumerate(){zip.start_file(format!("data/{}.meta",META_NAMES[i]),options).map_err(|e|e.to_string())?;zip.write_all(text.as_bytes()).map_err(|e|e.to_string())?;}zip.start_file("fxmanifest.lua",options).map_err(|e|e.to_string())?;zip.write_all(manifest.as_bytes()).map_err(|e|e.to_string())?;zip.add_directory("stream/",options).map_err(|e|e.to_string())?;zip.start_file("README.txt",options).map_err(|e|e.to_string())?;zip.write_all(b"Add your YFT and YTD files to stream/. Check modelName, handlingId, sirenSettings and carcols IDs match. Test in FiveM before release.\n").map_err(|e|e.to_string())?;zip.finish().map_err(|e|e.to_string())?;Ok(JobResult::Saved(path.display().to_string()))})
+        });
     }
     fn diff(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui|{if primary(ui,icon_text(icon::COMPARE,"Compare Files")).clicked(){match diff::compare(&self.diff_text[0],&self.diff_text[1]){Ok(rows)=>{let changes=rows.iter().filter(|r|r.status!="same").count();self.diff_rows=rows;self.message(Ok(format!("{changes} changed fields. Numeric comparisons preserve exact decimal precision.")));},Err(e)=>{self.diff_rows.clear();self.message(Err(e));}}}
@@ -1497,25 +1549,29 @@ if ui.button("Export JSON").clicked()&&!self.diff_rows.is_empty(){self.save_byte
                             .strong()
                             .color(CAPTION),
                     );
-                    if icon_button(ui, icon::OPEN, "Open handling.meta").clicked()
-                        && let Some(path) = rfd::FileDialog::new()
-                            .add_filter("Handling", &["meta", "xml"])
-                            .pick_file()
-                    {
-                        let result = (|| {
-                            let bytes = duck_workshop::read_file(&path)?;
-                            let text = String::from_utf8(bytes).map_err(|e| e.to_string())?;
-                            diff::records(&text)?;
-                            self.diff_text[i] = text;
-                            self.diff_paths[i] = path
-                                .file_name()
-                                .unwrap_or_default()
-                                .to_string_lossy()
-                                .into();
-                            self.diff_rows.clear();
-                            Ok("Handling file loaded.".into())
-                        })();
-                        self.message(result);
+                    if icon_button(ui, icon::OPEN, "Open handling.meta").clicked() {
+                        self.ask(
+                            rfd::FileDialog::new().add_filter("Handling", &["meta", "xml"]),
+                            Ask::Open,
+                            "Open handling.meta",
+                            move |app, path| {
+                                let result = (|| {
+                                    let bytes = duck_workshop::read_file(&path)?;
+                                    let text =
+                                        String::from_utf8(bytes).map_err(|e| e.to_string())?;
+                                    diff::records(&text)?;
+                                    app.diff_text[i] = text;
+                                    app.diff_paths[i] = path
+                                        .file_name()
+                                        .unwrap_or_default()
+                                        .to_string_lossy()
+                                        .into();
+                                    app.diff_rows.clear();
+                                    Ok("Handling file loaded.".into())
+                                })();
+                                app.message(result);
+                            },
+                        );
                     }
                 });
                 col.label(RichText::new(&self.diff_paths[i]).small().color(MUTED));
@@ -1600,17 +1656,28 @@ if ui.button("Export JSON").clicked()&&!self.diff_rows.is_empty(){self.save_byte
     }
 }
 impl eframe::App for Workbench {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        debug_report::frame();
+        if self.parent.is_none() {
+            self.parent = dialogs::Parent::of(frame);
+            if let Some(parent) = self.parent {
+                debug_report::set_main_window(parent.hwnd());
+            }
+        }
+        self.poll_dialog();
         self.poll(ctx);
         self.vehicle_resource_dialog(ctx);
         self.advance_sirens(ctx);
         for message in self.live.poll(ctx) {
             self.message(message);
         }
-        self.shortcuts(ctx);
+        if self.dialog.is_none() {
+            self.shortcuts(ctx);
+        }
         let dropped = ctx.input(|i| i.raw.dropped_files.clone());
         if let Some(path) = dropped.into_iter().find_map(|f| f.path)
             && self.job.is_none()
+            && self.dialog.is_none()
         {
             if path.is_dir() {
                 self.start_job(move || {
@@ -1669,6 +1736,7 @@ impl eframe::App for Workbench {
             });
         self.overlays(ctx);
         self.updates_ui(ctx);
+        self.dialog_overlay(ctx);
         self.siren_popout_ui(ctx);
     }
     fn on_exit(&mut self, gl: Option<&eframe::glow::Context>) {
@@ -1694,12 +1762,6 @@ fn section(ui: &mut egui::Ui, text: &str) {
     ui.add_space(6.);
     ui.label(RichText::new(text).size(11.).strong().color(CAPTION));
     ui.add_space(4.);
-}
-fn save_dialog(name: &str, ext: &str) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_file_name(name)
-        .add_filter(ext, &[ext])
-        .save_file()
 }
 fn safe_name(name: &str) -> String {
     name.chars()

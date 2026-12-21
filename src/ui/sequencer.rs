@@ -17,22 +17,25 @@ impl Workbench {
     }
 
     pub(super) fn import_sequence(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Light pattern / carcols", &["json", "meta", "xml"])
-            .pick_file()
-        else {
-            return;
-        };
+        self.ask(
+            rfd::FileDialog::new().add_filter("Light pattern / carcols", &["json", "meta", "xml"]),
+            Ask::Open,
+            "Import light pattern",
+            |app, path| app.load_sequence(&path),
+        );
+    }
+
+    fn load_sequence(&mut self, path: &std::path::Path) {
         let result = (|| {
             let text =
-                String::from_utf8(duck_workshop::read_file(&path)?).map_err(|e| e.to_string())?;
+                String::from_utf8(duck_workshop::read_file(path)?).map_err(|e| e.to_string())?;
             let pattern = if path.extension().is_some_and(|e| e == "json") {
                 serde_json::from_str::<Pattern>(&text).map_err(|e| e.to_string())?
             } else {
                 Pattern::from_xml(&text, 0).map_err(|e| {
                     format!(
                         "{}: {e}",
-                        duck_workshop::vehicle_resource::metadata_source(&path, &text)
+                        duck_workshop::vehicle_resource::metadata_source(path, &text)
                     )
                 })?
             };
@@ -56,6 +59,7 @@ impl Workbench {
     }
 
     fn export_sequence(&mut self, kind: usize) {
+        duck_workshop::debug_report::note(format!("Lightboard export {kind} chosen"));
         match kind {
             0 => match self.session.pattern.to_xml() {
                 Ok(xml) => {
@@ -97,36 +101,26 @@ impl Workbench {
                     ));
                     return;
                 }
-                let Some(model) = self.model.clone() else {
+                if self.model.is_none() {
                     self.message(Err(
                         "Import a native vehicle folder before exporting lens colors".into(),
                     ));
                     return;
-                };
-                let Some(path) = rfd::FileDialog::new()
+                }
+                let dialog = rfd::FileDialog::new()
                     .set_file_name(if kind == 4 {
                         "vehicle-independent-lenses.zip"
                     } else {
                         "vehicle-lens-colors.zip"
                     })
-                    .add_filter("FiveM lens color patch", &["zip"])
-                    .save_file()
-                else {
-                    return;
+                    .add_filter("FiveM lens color patch", &["zip"]);
+                let title = if kind == 4 {
+                    "Export independent lens colors + model"
+                } else {
+                    "Export lens colors + carcols"
                 };
-                let pattern = self.session.pattern.clone();
-                self.start_job(move || {
-                    let bytes = if kind == 4 {
-                        duck_workshop::models::lens_model::export(&model, &pattern)?
-                    } else {
-                        duck_workshop::lens_colors::export(&model, &pattern)?
-                    };
-                    let parent = path.parent().ok_or("Invalid output folder")?;
-                    let mut file =
-                        tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
-                    file.write_all(&bytes).map_err(|e| e.to_string())?;
-                    file.persist(&path).map_err(|e| e.to_string())?;
-                    Ok(JobResult::Saved(path.display().to_string()))
+                self.ask(dialog, Ask::Save, title, move |app, path| {
+                    app.export_lenses(kind, path)
                 });
             }
             _ => match serde_json::to_vec_pretty(&self.session.pattern) {
@@ -134,6 +128,25 @@ impl Workbench {
                 Err(e) => self.message(Err(e.to_string())),
             },
         }
+    }
+
+    fn export_lenses(&mut self, kind: usize, path: PathBuf) {
+        let Some(model) = self.model.clone() else {
+            return;
+        };
+        let pattern = self.session.pattern.clone();
+        self.start_job(move || {
+            let bytes = if kind == 4 {
+                duck_workshop::models::lens_model::export(&model, &pattern)?
+            } else {
+                duck_workshop::lens_colors::export(&model, &pattern)?
+            };
+            let parent = path.parent().ok_or("Invalid output folder")?;
+            let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+            file.write_all(&bytes).map_err(|e| e.to_string())?;
+            file.persist(&path).map_err(|e| e.to_string())?;
+            Ok(JobResult::Saved(path.display().to_string()))
+        });
     }
 
     fn sequence_operation(&mut self, operation: usize) {
