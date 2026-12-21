@@ -21,6 +21,10 @@ try {
     New-Item -ItemType Directory -Path $package -Force | Out-Null
     $application = Join-Path $release 'Duck-Workshop.exe'
     Copy-Item -LiteralPath (Join-Path $targetDirectory 'release/duck-workshop.exe') -Destination $application -Force
+    # Debug reports carry minidumps; keep the matching PDB to read them. Not uploaded.
+    $symbols = Join-Path $release "symbols/$version"
+    New-Item -ItemType Directory -Path $symbols -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $targetDirectory 'release/duck_workshop.pdb') -Destination $symbols -Force
     if ($CertificateThumbprint) {
         & $SignToolPath sign /sha1 $CertificateThumbprint /fd SHA256 /tr https://timestamp.digicert.com /td SHA256 $application
         if ($LASTEXITCODE -ne 0) { throw 'Windows publisher signing failed.' }

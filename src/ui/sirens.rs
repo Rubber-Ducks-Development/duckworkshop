@@ -680,7 +680,8 @@ impl Workbench {
             ))
             .with_inner_size([960., 700.])
             .with_min_inner_size([520., 400.])
-            .with_window_level(if self.siren_pin {
+            // A pinned preview must not cover an open file dialog.
+            .with_window_level(if self.siren_pin && self.dialog.is_none() {
                 egui::WindowLevel::AlwaysOnTop
             } else {
                 egui::WindowLevel::Normal
@@ -692,6 +693,7 @@ impl Workbench {
                 if ctx.input(|i| i.viewport().close_requested()) {
                     open = false;
                 }
+                self.dialog_overlay(ctx);
                 if class == egui::ViewportClass::Embedded {
                     egui::Window::new("3D siren preview")
                         .open(&mut open)

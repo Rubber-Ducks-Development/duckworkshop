@@ -7,13 +7,14 @@ impl Workbench {
                 let c = self.session.chevron.clone();
                 let model = self.model.clone();
                 let uv = self.session.uv.clone();
-                if let Some(path) = save_dialog("chevron.png", "png") {
-                    self.start_job(move || {
+                let dialog = save_dialog("chevron.png", "png");
+                self.ask(dialog, Ask::Save, "Export stripe PNG", move |app, path| {
+                    app.start_job(move || {
                         std::fs::write(&path, c.png(model.as_ref(), &uv)?)
                             .map_err(|e| e.to_string())?;
                         Ok(JobResult::Saved(path.display().to_string()))
-                    });
-                }
+                    })
+                });
             }
             if icon_button(ui, icon::SAVE, "Save Settings").clicked() {
                 match serde_json::to_vec_pretty(&self.session.chevron) {
@@ -21,20 +22,24 @@ impl Workbench {
                     Err(e) => self.message(Err(e.to_string())),
                 }
             }
-            if icon_button(ui, icon::IMPORT, "Import Settings").clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter("Stripe settings", &["json"])
-                    .pick_file()
-            {
-                let result = (|| {
-                    let c: Chevron = serde_json::from_slice(&duck_workshop::read_file(&path)?)
-                        .map_err(|e| e.to_string())?;
-                    c.validate()?;
-                    self.session.chevron = c;
-                    self.chevron_dirty = true;
-                    Ok("Stripe settings imported".into())
-                })();
-                self.message(result);
+            if icon_button(ui, icon::IMPORT, "Import Settings").clicked() {
+                self.ask(
+                    rfd::FileDialog::new().add_filter("Stripe settings", &["json"]),
+                    Ask::Open,
+                    "Import stripe settings",
+                    |app, path| {
+                        let result = (|| {
+                            let c: Chevron =
+                                serde_json::from_slice(&duck_workshop::read_file(&path)?)
+                                    .map_err(|e| e.to_string())?;
+                            c.validate()?;
+                            app.session.chevron = c;
+                            app.chevron_dirty = true;
+                            Ok("Stripe settings imported".into())
+                        })();
+                        app.message(result);
+                    },
+                );
             }
         });
         ui.separator();

@@ -27,14 +27,33 @@ ureq = "3"
 url = "2"
 tempfile = "3"
 ring = "0.17"
+raw-window-handle = "0.6"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [profile.release]
 opt-level = 3
 lto = "thin"
-strip = true
+# Line tables go into a separate PDB (kept out of the release zip) so minidumps
+# in debug reports can be symbolized. The exe itself only gains a PDB file name.
+debug = "line-tables-only"
+strip = "none"
 
 [[bin]]
 name = "duck-workshop"

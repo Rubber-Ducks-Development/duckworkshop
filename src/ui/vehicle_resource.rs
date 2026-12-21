@@ -5,16 +5,18 @@ impl Workbench {
         if self.job.is_some() {
             return;
         }
-        if let Some(path) = rfd::FileDialog::new()
-            .set_title("Choose a vehicle folder containing stream and data")
-            .pick_folder()
-        {
-            self.start_job(move || {
-                Ok(JobResult::VehicleCatalog(vehicle_resource::discover(
-                    &path,
-                )?))
-            });
-        }
+        self.ask(
+            rfd::FileDialog::new(),
+            Ask::Folder,
+            "Choose a vehicle folder containing stream and data",
+            |app, path| {
+                app.start_job(move || {
+                    Ok(JobResult::VehicleCatalog(vehicle_resource::discover(
+                        &path,
+                    )?))
+                })
+            },
+        );
     }
     pub(super) fn accept_vehicle(&mut self, imported: Imported, open_preview: bool) {
         self.blink_snapshot();

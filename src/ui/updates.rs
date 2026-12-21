@@ -238,7 +238,7 @@ impl Workbench {
         match action {
             Some(0) => {
                 self.save_project(false);
-                self.update_after_save = self.job.is_some();
+                self.update_after_save = self.job.is_some() || self.dialog.is_some();
             }
             Some(1) => self.updater.confirm_restart = true,
             Some(2) => self.updater.download(ctx),

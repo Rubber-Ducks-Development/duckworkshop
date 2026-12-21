@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Fix the editor freezing behind a hidden file window. Open, Save and folder
+  windows used to have no owner, opened in the screen's top-left corner and
+  blocked the editor while open. Clicking the editor or the Siren preview could
+  cover the window's Save button, leaving an app that looked frozen. File
+  windows now belong to the main window, stay above it and run without
+  blocking the editor. While one is open the editor shows a notice with
+  **Show window** and **Cancel**, and a pinned Siren preview stops covering it.
+- Add local debug reports. If Duck Workshop crashes, or stops responding for 30
+  seconds while someone is using the computer, it saves
+  `DuckWorkshop-debug-<time>.zip` to Downloads and offers to close. The zip
+  holds a text report (version, Windows, memory, the app's windows and recent
+  activity) and a minidump. **Help > Save debug report** creates one on demand.
+  Nothing is uploaded.
+- Release builds keep a separate PDB under `release/symbols/<version>` so the
+  minidumps can be read. It is not part of the release assets.
+
 ## 0.3.6 - Early Access - 2026-11-01
 
 - Add native lens-color exports for legacy PC vehicles. Export YTD/carcols color
