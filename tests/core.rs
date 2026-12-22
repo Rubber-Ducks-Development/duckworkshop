@@ -1070,3 +1070,26 @@ fn metadata_rejection_reports_the_imported_snapshot_fingerprint_and_color_locati
     );
     assert_eq!(std::fs::read_to_string(&carcols).unwrap(), valid);
 }
+
+#[test]
+fn recolor_lit_lenses_turns_on_lit_sirens_only() {
+    let mut p = Pattern::default();
+    for c in &mut p.channels {
+        c.bits = [false; 32];
+        c.recolor_lens = false;
+    }
+    p.channels[0].bits[0] = true;
+    p.channels[2].bits[5] = true;
+    assert!(duck_workshop::lens_colors::colors(&p).is_empty());
+    assert_eq!(p.recolor_lit_lenses(), 2);
+    let ids: Vec<u8> = duck_workshop::lens_colors::colors(&p).into_keys().collect();
+    assert_eq!(ids, vec![1, 3]);
+    assert_eq!(p.recolor_lit_lenses(), 0);
+
+    let mut dark = Pattern::default();
+    for c in &mut dark.channels {
+        c.bits = [false; 32];
+        c.recolor_lens = false;
+    }
+    assert_eq!(dark.recolor_lit_lenses(), dark.siren_count());
+}

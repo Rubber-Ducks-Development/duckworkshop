@@ -54,6 +54,8 @@ pub struct Workbench {
     /// The native file dialog currently open, if any.
     dialog: Option<dialogs::Pending>,
     parent: Option<dialogs::Parent>,
+    /// A lens export waiting for Recolor vehicle lens to be turned on.
+    lens_prompt: Option<usize>,
     model: Option<Model>,
     uv_edges: Vec<([f32; 2], [f32; 2])>,
     uv_faces: Vec<render::UvFace>,
@@ -181,6 +183,7 @@ impl Workbench {
             job_started: None,
             dialog: None,
             parent: None,
+            lens_prompt: None,
             model: None,
             uv_edges: vec![],
             uv_faces: vec![],
@@ -1736,6 +1739,7 @@ impl eframe::App for Workbench {
             });
         self.overlays(ctx);
         self.updates_ui(ctx);
+        self.lens_prompt_ui(ctx);
         self.dialog_overlay(ctx);
         self.siren_popout_ui(ctx);
     }

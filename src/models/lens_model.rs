@@ -522,7 +522,7 @@ pub fn export(model: &Model, pattern: &Pattern) -> Result<Vec<u8>> {
     }
     let colors = lens_colors::colors(pattern);
     if colors.is_empty() {
-        return Err("Choose a lens color before exporting".into());
+        return Err(lens_colors::NO_RECOLOR.into());
     }
     let source = source_path(model)?;
     let parent = source.parent().ok_or("Native model has no parent folder")?;

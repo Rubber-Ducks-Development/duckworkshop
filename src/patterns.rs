@@ -238,6 +238,24 @@ impl Pattern {
     pub fn sirens(&self) -> Vec<Channel> {
         self.channels.iter().flat_map(Channel::sirens).collect()
     }
+    /// Turns on lens recoloring for every siren that lights at least once, or
+    /// for every siren when none do. Returns how many sirens were turned on.
+    pub fn recolor_lit_lenses(&mut self) -> usize {
+        let any_lit = self
+            .channels
+            .iter()
+            .any(|c| (0..c.color_count()).any(|i| c.bits_at(i).contains(&true)));
+        let mut turned_on = 0;
+        for channel in &mut self.channels {
+            for i in 0..channel.color_count() {
+                if !channel.recolor_at(i) && (!any_lit || channel.bits_at(i).contains(&true)) {
+                    channel.set_recolor(i, true);
+                    turned_on += 1;
+                }
+            }
+        }
+        turned_on
+    }
     /// Moves light `index` into the light above it as extra colors. Steps the light
     /// above already lights keep its color; returns how many steps that affected.
     pub fn merge_up(&mut self, index: usize) -> Result<usize> {
