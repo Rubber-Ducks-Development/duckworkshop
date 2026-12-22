@@ -331,7 +331,11 @@ window brings a hidden file window back to the front; Cancel closes it.
 
 Import the original native vehicle folder. Select each siren you want to change
 and choose its color with Recolor vehicle lens enabled. Leave other sirens' lens
-recolor options off to keep their original texture colors. Leave Also recolor
+recolor options off to keep their original texture colors. Recoloring keeps a
+lens's brightness but replaces its hue, so a white or gray siren color removes
+a colored lens's tint. If no siren has Recolor vehicle lens on when you export,
+Duck Workshop offers to turn it on for every siren that lights with a color,
+leaving white and gray sirens' lenses unchanged. Leave Also recolor
 shared surfaces off. In the Sequencer Export menu choose **FiveM independent
 lens colors + model (.zip)**. Install every supplied YFT and YTD together and
 merge the included carcols settings into the existing vehicle resource.

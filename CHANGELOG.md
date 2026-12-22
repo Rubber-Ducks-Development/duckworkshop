@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.8 - Early Access - 2026-12-21
+
+- Fix lens exports that saved nothing. With no siren set to Recolor vehicle
+  lens, both lens exports failed right after the Save window with "Choose a
+  lens color before exporting", which did not say what to change. The export
+  now checks first and offers **Turn on and export**, which turns recoloring on
+  for every siren that lights with a color and continues to the Save window.
+  Undo reverts it. The export errors now name the setting.
+- Keep white and gray sirens' original lens color. Recoloring keeps a lens's
+  brightness but replaces its hue, so a white siren turns a blue lens white.
+  The automatic option skips white and gray sirens, and the Lightboard warns
+  when a recolored lens uses white or gray.
+
 ## 0.3.7 - Early Access - 2026-12-20
 
 - Fix the editor freezing behind a hidden file window. Open, Save and folder
