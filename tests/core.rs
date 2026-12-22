@@ -1072,7 +1072,7 @@ fn metadata_rejection_reports_the_imported_snapshot_fingerprint_and_color_locati
 }
 
 #[test]
-fn recolor_lit_lenses_turns_on_lit_sirens_only() {
+fn recolor_colored_lenses_skips_white_and_unlit_sirens() {
     let mut p = Pattern::default();
     for c in &mut p.channels {
         c.bits = [false; 32];
@@ -1080,16 +1080,15 @@ fn recolor_lit_lenses_turns_on_lit_sirens_only() {
     }
     p.channels[0].bits[0] = true;
     p.channels[2].bits[5] = true;
+    p.channels[3].bits[1] = true;
+    p.channels[3].color = [255, 255, 255];
+    p.channels[4].bits[2] = true;
+    p.channels[4].color = [200, 200, 210];
     assert!(duck_workshop::lens_colors::colors(&p).is_empty());
-    assert_eq!(p.recolor_lit_lenses(), 2);
+    assert_eq!(p.recolor_colored_lenses(), 2);
     let ids: Vec<u8> = duck_workshop::lens_colors::colors(&p).into_keys().collect();
     assert_eq!(ids, vec![1, 3]);
-    assert_eq!(p.recolor_lit_lenses(), 0);
-
-    let mut dark = Pattern::default();
-    for c in &mut dark.channels {
-        c.bits = [false; 32];
-        c.recolor_lens = false;
-    }
-    assert_eq!(dark.recolor_lit_lenses(), dark.siren_count());
+    assert_eq!(p.recolor_colored_lenses(), 0);
+    assert!(duck_workshop::patterns::tints_lens([255, 215, 0]));
+    assert!(!duck_workshop::patterns::tints_lens([255, 255, 255]));
 }

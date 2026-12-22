@@ -163,7 +163,7 @@ impl Workbench {
                         ui.add_space(4.);
                         ui.label(
                             RichText::new(
-                                "Duck Workshop can turn it on for every siren that lights in this pattern, using each siren's color. To choose lights yourself, tick Recolor vehicle lens under a light's colors instead.",
+                                "Duck Workshop can turn it on for every siren that lights with a color, such as red, blue or amber. White and gray sirens keep their original lens color. To choose lights yourself, tick Recolor vehicle lens under a light's colors instead.",
                             )
                             .small()
                             .color(MUTED),
@@ -188,11 +188,17 @@ impl Workbench {
         match choice {
             Some(true) => {
                 self.lens_prompt = None;
-                self.blink_snapshot();
-                let count = self.session.pattern.recolor_lit_lenses();
+                let before = self.session.pattern.clone();
+                let count = self.session.pattern.recolor_colored_lenses();
                 duck_workshop::debug_report::note(format!(
                     "Recolor vehicle lens turned on for {count} sirens"
                 ));
+                if count == 0 {
+                    self.message(Err("No siren lights with a color to recolor. Pick a lens color for a light in the Lightboard, then export again.".into()));
+                    return;
+                }
+                self.blink_undo.push(before);
+                self.blink_redo.clear();
                 self.ask_lens_export(kind);
             }
             Some(false) => {
@@ -725,6 +731,13 @@ impl Workbench {
         if ui.checkbox(&mut recolor, "Recolor vehicle lens").on_hover_text("Changes the visible lens hue while retaining texture detail and transparency. Export FiveM lens colors + carcols to apply it in game.").changed() {
             self.session.pattern.channels[selected].set_recolor(self.blink_brush, recolor);
             changed = true;
+        }
+        if recolor
+            && !patterns::tints_lens(
+                self.session.pattern.channels[selected].color_at(self.blink_brush),
+            )
+        {
+            ui.label(RichText::new("White or gray removes this lens's original tint. Untick Recolor vehicle lens to keep it.").small().color(ACCENT));
         }
         if let Some(model) = &self.model {
             let id = (self.session.pattern.channels[..selected]
