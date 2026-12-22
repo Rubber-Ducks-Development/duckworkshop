@@ -195,6 +195,13 @@ impl Default for Pattern {
         }
     }
 }
+/// Whether a color has enough hue to tint a lens. Recoloring a lens with white
+/// or gray removes its original tint instead.
+pub fn tints_lens(color: [u8; 3]) -> bool {
+    let max = *color.iter().max().unwrap();
+    let min = *color.iter().min().unwrap();
+    max - min >= 48
+}
 pub fn decimal(bits: &[bool; 32]) -> u32 {
     bits.iter().fold(0, |n, b| (n << 1) | u32::from(*b))
 }
@@ -237,6 +244,25 @@ impl Pattern {
     }
     pub fn sirens(&self) -> Vec<Channel> {
         self.channels.iter().flat_map(Channel::sirens).collect()
+    }
+    /// Turns on lens recoloring for every siren that lights with a real color.
+    /// White and gray sirens are skipped: recoloring keeps a lens's brightness
+    /// but replaces its hue, so they would strip the tint from a colored lens.
+    /// Returns how many sirens were turned on.
+    pub fn recolor_colored_lenses(&mut self) -> usize {
+        let mut turned_on = 0;
+        for channel in &mut self.channels {
+            for i in 0..channel.color_count() {
+                if !channel.recolor_at(i)
+                    && tints_lens(channel.color_at(i))
+                    && channel.bits_at(i).contains(&true)
+                {
+                    channel.set_recolor(i, true);
+                    turned_on += 1;
+                }
+            }
+        }
+        turned_on
     }
     /// Moves light `index` into the light above it as extra colors. Steps the light
     /// above already lights keep its color; returns how many steps that affected.

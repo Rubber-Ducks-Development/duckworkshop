@@ -12,6 +12,9 @@ use std::{
     path::PathBuf,
 };
 
+/// Shown when a lens export has no siren with Recolor vehicle lens turned on.
+pub const NO_RECOLOR: &str = "No siren has Recolor vehicle lens turned on. In the Lightboard, select each light whose lens should change and tick Recolor vehicle lens, then export again.";
+
 pub fn colors(pattern: &Pattern) -> BTreeMap<u8, [u8; 3]> {
     pattern
         .sirens()
@@ -295,7 +298,7 @@ pub fn export(model: &Model, pattern: &Pattern) -> Result<Vec<u8>> {
     pattern.validate()?;
     let colors = colors(pattern);
     if colors.is_empty() {
-        return Err("Choose a light color or enable Recolor vehicle lens first".into());
+        return Err(NO_RECOLOR.into());
     }
     let (colors, unbound) = native_colors(&[model], colors);
     let mut needed = BTreeSet::new();
